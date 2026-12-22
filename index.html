@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dead Sector 3D — Full Arcade Zombie FPS</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body { overflow: hidden; background: #05070a; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #fff; }
+    canvas { display: block; }
+
+    /* HUD */
+    #hud { position: fixed; inset: 0; pointer-events: none; }
+    #crosshair {
+      position: absolute; top: 50%; left: 50%; width: 22px; height: 22px;
+      transform: translate(-50%, -50%); transition: opacity 0.15s, transform 0.1s;
+    }
+    #crosshair::before, #crosshair::after {
+      content: ''; position: absolute; background: rgba(255, 255, 255, 0.85);
+      box-shadow: 0 0 6px #00ffcc;
+    }
+    #crosshair::before { top: 10px; left: 0; width: 22px; height: 2px; }
+    #crosshair::after { left: 10px; top: 0; width: 2px; height: 22px; }
+
+    /* See-Through Scope Overlay */
+    #scope-overlay {
+      position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.15s;
+      background: radial-gradient(circle, transparent 26%, rgba(0, 0, 0, 0.94) 28%);
+    }
+    #scope-reticle {
+      position: absolute; top: 50%; left: 50%; width: 52vh; height: 52vh;
+      transform: translate(-50%, -50%); border: 2px solid rgba(0, 255, 180, 0.6);
+      border-radius: 50%; box-shadow: inset 0 0 25px rgba(0, 255, 180, 0.25);
+    }
+    #scope-reticle::before {
+      content: ''; position: absolute; top: 50%; left: 0; right: 0; height: 1px;
+      background: rgba(0, 255, 180, 0.7);
+    }
+    #scope-reticle::after {
+      content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px;
+      background: rgba(0, 255, 180, 0.7);
+    }
+    #scope-dot {
+      position: absolute; top: 50%; left: 50%; width: 6px; height: 6px;
+      background: #ff2a55; border-radius: 50%; transform: translate(-50%, -50%);
+      box-shadow: 0 0 8px #ff2a55;
+    }
+
+    /* Stats & Bars */
+    #top-left { position: absolute; top: 20px; left: 24px; }
+    .stat-box {
+      background: rgba(10, 14, 20, 0.75); border-left: 4px solid #ff3b3b;
+      padding: 10px 16px; margin-bottom: 10px; backdrop-filter: blur(4px);
+    }
+    #round-num { font-size: 28px; font-weight: 800; color: #ff3b3b; letter-spacing: 1px; }
+    #score-text { font-size: 16px; color: #ffd166; font-weight: 700; }
+
+    /* Active Perks Bar */
+    #perks-bar { position: absolute; bottom: 120px; left: 24px; display: flex; gap: 10px; }
+    .perk-badge {
+      padding: 6px 10px; border-radius: 6px; font-size: 12px; font-weight: 800;
+      text-transform: uppercase; letter-spacing: 0.5px; box-shadow: 0 0 12px rgba(0,0,0,0.6);
+    }
+
+    /* Health, Stamina & Ammo */
+    #bottom-left { position: absolute; bottom: 24px; left: 24px; width: 260px; }
+    .bar-bg { width: 100%; height: 12px; background: rgba(255,255,255,0.15); border-radius: 4px; overflow: hidden; margin-bottom: 8px; }
+    #hp-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #ff2a55, #ff7b54); transition: width 0.15s; }
+    #stamina-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #00b4d8, #90e0ef); transition: width 0.1s; }
+    .bar-label { font-size: 12px; font-weight: 700; margin-bottom: 4px; letter-spacing: 0.5px; }
+
+    #bottom-right { position: absolute; bottom: 24px; right: 24px; text-align: right; }
+    #ammo-text { font-size: 32px; font-weight: 800; letter-spacing: 1px; }
+    #grenade-text { font-size: 15px; color: #4ecdc4; font-weight: 700; margin-top: 4px; }
+
+    /* Interaction Prompt & Announcements */
+    #interact-prompt {
+      position: absolute; top: 62%; left: 50%; transform: translateX(-50%);
+      background: rgba(10, 15, 25, 0.85); border: 1px solid #00ffcc; padding: 8px 18px;
+      border-radius: 6px; font-size: 16px; font-weight: 700; color: #ffd166;
+      opacity: 0; transition: opacity 0.15s;
+    }
+    #banner {
+      position: absolute; top: 18%; left: 50%; transform: translateX(-50%);
+      font-size: 26px; font-weight: 900; text-transform: uppercase; letter-spacing: 2px;
+      color: #00ffcc; text-shadow: 0 0 16px rgba(0, 255, 204, 0.8); opacity: 0; transition: opacity 0.25s;
+    }
+    #hitmarker {
+      position: absolute; top: 50%; left: 50%; width: 28px; height: 28px;
+      transform: translate(-50%, -50%) rotate(45deg); opacity: 0; pointer-events: none;
+    }
+    #hitmarker::before, #hitmarker::after { content: ''; position: absolute; background: #ff2a55; }
+    #hitmarker::before { top: 13px; left: 0; width: 28px; height: 2px; }
+    #hitmarker::after { left: 13px; top: 0; width: 2px; height: 28px; }
+
+    /* Damage Flash */
+    #damage-vignette {
+      position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.2s;
+      background: radial-gradient(circle, transparent 55%, rgba(220, 0, 30, 0.7) 100%);
+    }
+
+    /* Start / Pause Overlay */
+    #overlay {
+      position: fixed; inset: 0; background: rgba(5, 8, 13, 0.9);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; z-index: 10;
+    }
+    #overlay h1 { font-size: 46px; color: #ff3b3b; letter-spacing: 3px; margin-bottom: 12px; text-shadow: 0 0 20px rgba(255,59,59,0.6); }
+    #overlay p { font-size: 15px; color: #cbd5e1; max-width: 640px; line-height: 1.7; margin-bottom: 22px; }
+    .key-pill { background: #1e293b; border: 1px solid #475569; padding: 2px 8px; border-radius: 4px; color: #38bdf8; font-weight: 700; }
+    #start-btn {
+      padding: 14px 34px; font-size: 18px; font-weight: 800; background: #ff3b3b; color: #fff;
+      border: none; border-radius: 6px; cursor: pointer; box-shadow: 0 0 20px rgba(255,59,59,0.5);
+    }
+    #glb-status { margin-top: 14px; font-size: 13px; color: #4ecdc4; }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com",
+        "three/addons/": "https://unpkg.com"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="damage-vignette"></div>
+  <div id="scope-overlay">
+    <div id="scope-reticle"><div id="scope-dot"></div></div>
+  </div>
+
+  <div id="hud">
+    <div id="crosshair"></div>
+    <div id="hitmarker"></div>
+    <div id="banner"></div>
+    <div id="interact-prompt"></div>
+
+    <div id="top-left">
+      <div class="stat-box">
+        <div id="round-num">ROUND 1</div>
+        <div id="score-text">POINTS: 500</div>
+      </div>
+    </div>
+
+    <div id="perks-bar"></div>
+
+    <div id="bottom-left">
+      <div class="bar-label" id="hp-label">HEALTH: 100 / 100</div>
+      <div class="bar-bg"><div id="hp-bar"></div></div>
+      <div class="bar-label">STAMINA</div>
+      <div class="bar-bg"><div id="stamina-bar"></div></div>
+    </div>
+
+    <div id="bottom-right">
+      <div id="ammo-text">30 / 120</div>
+      <div id="grenade-text">[G] FRAG GRENADES: 3</div>
+    </div>
+  </div>
+
+  <div id="overlay">
+    <h1>DEAD SECTOR 3D</h1>
+    <p>
+      <span class="key-pill">WASD</span> Move &nbsp;|&nbsp;
+      <span class="key-pill">SHIFT</span> Sprint &nbsp;|&nbsp;
+      <span class="key-pill">C</span> Crouch &nbsp;|&nbsp;
+      <span class="key-pill">SPACE</span> Jump<br>
+      <span class="key-pill">LMB</span> Shoot &nbsp;|&nbsp;
+      <span class="key-pill">RMB</span> See-Through Scope &nbsp;|&nbsp;
+      <span class="key-pill">R</span> Reload &nbsp;|&nbsp;
+      <span class="key-pill">G</span> Grenade<br>
+      <span class="key-pill">E</span> Buy Wall Weapons / Roll Mystery Box &nbsp;|&nbsp;
+      <span class="key-pill">1 / 2</span> Switch Weapon
+    </p>
+    <button id="start-btn">CLICK TO DEPLOY</button>
+    <div id="glb-status">Tip: Drag & drop any .glb 3D model file onto this window to swap Zombie models!</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+    // ==========================================
+    // 1. PROCEDURAL WEB AUDIO SYNTHESIZER
+    // ==========================================
+    class SoundFX {
+      constructor() { this.ctx = null; }
+      init() {
+        if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+      }
+      playGunshot(type = 'rifle') {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+
+        if (type === 'raygun') {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(1400, now);
+          osc.frequency.exponentialRampToValueAtTime(160, now + 0.22);
+          gain.gain.setValueAtTime(0.35, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.22);
+          osc.connect(gain); gain.connect(this.ctx.destination);
+          osc.start(now); osc.stop(now + 0.22);
+          return;
+        }
+
+        const isSniper = type === 'sniper' || type === 'thunder';
+        const dur = isSniper ? 0.35 : 0.16;
+        const bufferSize = this.ctx.sampleRate * dur;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.25));
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
